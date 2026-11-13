@@ -135,5 +135,9 @@ ctx instance runtime-properties capabilities.swfs_filer_url "$filer_url"
 ctx instance runtime-properties capabilities.swfs_master_url "$master_url"
 ctx instance runtime-properties capabilities.swfs_s3_url "$s3_url"
 ctx instance runtime-properties capabilities.swfs_grafana_url "$grafana_url"
-ctx instance runtime-properties capabilities.swfs_username "$cap_username"
-ctx instance runtime-properties capabilities.swfs_password "$cap_password"
+# As JSON with ctx's @ marker: a value that itself starts with @ would otherwise be read as JSON.
+json_str() {
+    printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')"
+}
+ctx instance runtime-properties capabilities.swfs_username "@$(json_str "$cap_username")"
+ctx instance runtime-properties capabilities.swfs_password "@$(json_str "$cap_password")"

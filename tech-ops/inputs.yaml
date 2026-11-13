@@ -82,11 +82,12 @@ inputs:
       characters. Any printable character works except a single quote ('), which
       DAP can't pass to the VM. An installer older than v1.4.0, such as one from
       an airgapped package saved before it, changes $, ", a backslash, #, a space,
-      *, ?, [ and a colon at the end, so the install refuses those with it.
+      *, ?, [ and a colon at the end, so the install refuses those with it. It
+      can't start with (), which sudo drops as a possible shell function.
     default: "changeme"
     constraints:
-      - pattern: '^[^''\x00-\x1f\x7f]+$'
-        error_message: No single quotes (') or control characters.
+      - pattern: '^(?!\(\))[^''\x00-\x1f\x7f]+$'
+        error_message: No single quotes (') or control characters, and no () at the start.
       - max_length: 128
         error_message: At most 128 characters.
     display:
