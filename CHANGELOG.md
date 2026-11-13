@@ -24,6 +24,10 @@ Updating a 1.2.1.0 deployment to it changes nothing on the VM.
 - Documented: a registry username can't contain a colon or start or end with a
   space, and a registry password that starts or ends with a space needs Docker
   29.3 or later on the VM.
+- Documented: a `push` on a VM where SeaweedFS runs restarts Docker the first
+  time the VM trusts that registry, and SMB and NFS then stay down until the VM
+  restarts (`seaweed-mount` can't start over its stale FUSE mount). 1.2.1.0
+  does the same.
 
 ## 1.2.1.0 - 2026-11-11
 

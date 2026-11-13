@@ -55,6 +55,15 @@ The values in these secrets reach the VM single-quoted, so they can't contain a 
 
 For `install push` and `push`, the registry needs the projects `chrislusf` and `library`, plus `grafana` and `prom` when monitoring is on. A registry-tech-ops deployment's default projects include all four.
 
+**A `push` beside a running SeaweedFS stops its SMB and NFS shares.** The first time a VM trusts a registry, the
+installer's image helper adds the registry's certificate to the system trust store and restarts Docker. Every
+SeaweedFS container restarts with it. S3, the Filer and the Admin UI come back by themselves, but `seaweed-mount`
+can't start over its own stale FUSE mount (`mkdir /mnt/seaweed: file exists`), so SMB and NFS serve a dead
+`/mnt/seaweed` until the VM restarts. Run `push` on a VM without SeaweedFS, or restart the VM afterwards (update
+its **edge-cloudinit-linux** deployment with Force, or reboot it). A Heal of `install_app` doesn't help, because
+SeaweedFS still counts as running. Anything else that restarts Docker on the VM, such as a Docker package
+upgrade, has the same effect.
+
 ## Inputs
 
 Text inputs are validated in the form; each input's description says what it accepts. Optional text inputs left blank get the installer's default.
