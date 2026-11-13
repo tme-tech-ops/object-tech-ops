@@ -3,6 +3,28 @@
 All notable changes to this blueprint are recorded here. The version is also
 the catalog revision to upload the blueprint as.
 
+## 1.2.2.0 - unreleased
+
+Moves to seaweedfs-installer `v1.4.0`, which takes any SeaweedFS password.
+Updating a 1.2.1.0 deployment to it changes nothing on the VM.
+
+- Changed: `script_url` defaults to the installer's `v1.4.0` release asset.
+- Changed: `swfs_password` takes any printable character except a single
+  quote, up to 128 characters (the installer's limit). `v1.4.0` passes it whole
+  to the Admin UI, the Filer, the Master, SMB, Grafana and Caddy. A single quote
+  stays refused: DAP's fabric plugin passes settings on an `export` line that
+  the blueprint single-quotes.
+- Changed: with an installer older than `v1.4.0` on the VM (an older airgapped
+  package), `install_app` refuses a password holding `$`, `"`, `\`, `#`, a
+  space, `*`, `?`, `[` or a colon at the end before the installer runs, as 1.2.1.0's
+  form did, because that installer changes them.
+- Fixed, through the installer: a password over 72 bytes stopped the install
+  ("Failed to hash SWFS_PASSWORD"), and a password of exactly `-n` or `-e`
+  broke the SMB login.
+- Documented: a registry username can't contain a colon or start or end with a
+  space, and a registry password that starts or ends with a space needs Docker
+  29.3 or later on the VM.
+
 ## 1.2.1.0 - 2026-11-11
 
 Moves to seaweedfs-installer `v1.3.0` and fixes what was wrong in 1.2.0.0.

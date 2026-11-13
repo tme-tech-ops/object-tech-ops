@@ -27,11 +27,14 @@ Each version runs a fixed release of
 
 | Blueprint | Installer |
 |---|---|
+| 1.2.2.0 | [`v1.4.0`](https://github.com/Chubtoad5/seaweedfs-installer/releases/tag/v1.4.0), checked against the release's `SHA256SUMS` |
 | 1.2.1.0 | [`v1.3.0`](https://github.com/Chubtoad5/seaweedfs-installer/releases/tag/v1.3.0), checked against the release's `SHA256SUMS` |
 | 1.2.0.0 | commit `530e0b4`, since tagged [`v1.0.0`](https://github.com/Chubtoad5/seaweedfs-installer/releases/tag/v1.0.0) |
 
 In airgapped mode the installer comes from the offline package instead, so it is the
-release that built the package.
+release that built the package. Save packages with `v1.4.0` or later: with an older
+installer, the install refuses a SeaweedFS Password holding `$`, `"`, `\`, `#`, a
+space, `*`, `?`, `[` or a colon at the end, because that installer would change it.
 
 ## Prerequisites
 
@@ -48,7 +51,7 @@ This blueprint **must be deployed on top of an existing `edge-cloud-init` deploy
 | Offline Binary Configuration Secret | `binary_configuration` | URL, username, access token, and version of the offline archive binary. Required only when **Airgapped Mode** is enabled. |
 | Upload URL Secret | `binary_configuration` | Points to the upload destination for the offline archive (e.g. `https://myfileserver.lab/upload_dir/`). Required only when **Upload save package** is enabled. |
 
-The values in these secrets reach the VM single-quoted, so they can't contain a single quote (`'`).
+The values in these secrets reach the VM single-quoted, so they can't contain a single quote (`'`). A registry username can't contain a colon or start or end with a space, and a registry password that starts or ends with a space needs Docker 29.3 or later on the VM (installer `v1.4.0`, through images-pull-push `v1.2.0`).
 
 For `install push` and `push`, the registry needs the projects `chrislusf` and `library`, plus `grafana` and `prom` when monitoring is on. A registry-tech-ops deployment's default projects include all four.
 
@@ -64,7 +67,7 @@ Text inputs are validated in the form; each input's description says what it acc
 | SeaweedFS Container Image | `swfs_image` | `chrislusf/seaweedfs:4.30` | Container image for SeaweedFS. The default is the version the installer pins; `latest` pulls whatever is newest on the day of the install. |
 | Caddy Container Image | `caddy_image` | `caddy:2.11.3` | Container image for Caddy reverse proxy. Same as above. |
 | SeaweedFS Username | `swfs_user` | `admin` | Username for SeaweedFS Admin UI, Filer, Master, SMB, and Grafana; also the Linux user for the SMB share. |
-| SeaweedFS Password | `swfs_password` | `changeme` | Password for SeaweedFS Admin UI, Filer, Master, SMB, and Grafana. The installer writes it into its compose files, and the SeaweedFS image's entrypoint splits the Admin UI's at spaces and expands `*`, `?` and `[`, so it can't contain `'`, `$`, `"`, `\`, `#`, a space, `*`, `?`, `[`, a colon at the end, or control characters. |
+| SeaweedFS Password | `swfs_password` | `changeme` | Password for SeaweedFS Admin UI, Filer, Master, SMB, and Grafana, up to 128 characters. Any printable character works except a single quote (`'`), which DAP can't pass to the VM. An installer older than `v1.4.0` (an older airgapped package) changes `$`, `"`, `\`, `#`, a space, `*`, `?`, `[` and a colon at the end, so the install refuses those with it. |
 | Admin FQDN | `swfs_admin_fqdn` | `""` | FQDN for SeaweedFS Admin UI and Caddy landing page. Defaults to `admin.<HOST_FQDN>` if left empty. |
 | Admin Port | `swfs_admin_port` | `443` | TCP port for the SeaweedFS Admin UI / Caddy HTTPS endpoint. |
 | Master FQDN | `swfs_master_fqdn` | `""` | FQDN for SeaweedFS Master UI/API. Defaults to `master.<HOST_FQDN>` if left empty. |
@@ -107,7 +110,7 @@ Text inputs are validated in the form; each input's description says what it acc
 | Display Name | Input Key | Default | Description |
 |---|---|---|---|
 | Install Task | `run_arg` | `install` | Operation to perform. Options: `install` (from the internet), `install push` (push the images to a local registry, then install from it), `save` (create offline archive), `push` (push the images to a local registry and install nothing: pulled from the internet, or taken from a save archive extracted in the VM user's home directory). `install push` and `push` need Registry URL and the Registry Authentication Secret. Mutually exclusive with Airgapped Mode. |
-| Script URL | `script_url` | *(installer release `v1.3.0`)* | URL of `install-seaweedfs`. A GitHub release asset is checked against that release's `SHA256SUMS`. Mutually exclusive with Airgapped Mode. |
+| Script URL | `script_url` | *(installer release `v1.4.0`)* | URL of `install-seaweedfs`. A GitHub release asset is checked against that release's `SHA256SUMS`. Mutually exclusive with Airgapped Mode. |
 | Airgapped Mode | `offline_mode` | `false` | Set to `true` to download and install from the specified offline package. |
 | Offline Binary Configuration Secret | `offline_binary_secret` | *(optional)* | Secret containing the URL, username, access token, and version of the offline archive binary. Only shown when Airgapped Mode is enabled. |
 | Registry Authentication Secret | `registry_secret` | *(optional)* | Secret containing username and password for a local container registry. Required for `install push` or `push` tasks, or offline installs from a local registry. |
@@ -154,9 +157,15 @@ planned as update features.
   down, a Heal of `install_app` with **Force reinstall** ticked runs the
   installer that is on the VM. Without it, DAP's Heal skips `install_app`,
   which has no status check.
-- **Updating a 1.2.0.0 deployment to 1.2.1.0** changes nothing on the VM: the
-  installer copy it already has stays in place, and the deployment keeps the
-  Script URL it was installed with.
+- **Updating a 1.2.0.0 or 1.2.1.0 deployment to 1.2.2.0** changes nothing on
+  the VM: the installer copy it already has stays in place, and the deployment
+  keeps the Script URL it was installed with. A deployment that runs an
+  installer older than `v1.4.0` also keeps two things `v1.4.0` changed:
+  `/opt/seaweedfs` stays readable to the VM's local accounts, so they can read
+  the admin password in `/opt/seaweedfs/mini/mini.options` (on these VMs, the VM
+  user, who has sudo anyway, and the SMB account, which can't log in), and the
+  password stays visible in `ps` as on every release. A planned update feature
+  will re-run the installer.
 - **Several deployments on one VM** (an `install` beside a `save` or `push`)
   share `~/install-seaweedfs`. The newest deployment's installer replaces it,
   and the older deployment's uninstall or Heal then runs that one.
