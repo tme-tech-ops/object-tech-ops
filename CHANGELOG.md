@@ -3,6 +3,51 @@
 All notable changes to this blueprint are recorded here. The version is also
 the catalog revision to upload the blueprint as.
 
+## 1.3.0.0 - 2026-12-14
+
+VMs that move between the nodes of a DDPC cluster, SeaweedFS 4.54, and any
+SeaweedFS password. Same input and capability names as 1.2.1.0. Updating a 1.2.1.0
+deployment to it changes nothing on the VM. Includes the changes of 1.2.2.0, which
+was never released.
+
+- Fixed: after the VM moved to another node, updating, reinstalling, healing or
+  uninstalling failed ("Error reading SSH protocol banner"), because the node
+  stored at install was used. Every step that connects to the VM now looks up the
+  node first (`tech-ops/scripts/vm_node.py`). If that fails, the stored node is
+  used, with a warning.
+- Changed: new deployments install SeaweedFS 4.54 (was 4.30) with
+  seaweedfs-installer `v1.5.0`. Existing ones keep their image and installer.
+- Fixed, through the installer: SMB and NFS come back after a Docker restart, and
+  a `push` no longer restarts Docker to trust a registry.
+- Fixed: only a `save` deployment publishes, renames and uploads the offline
+  package. An `install` on the same VM used to take the other deployment's.
+- Fixed: a Heal (with Force reinstall) or reinstall of `install_app` repairs SMB
+  and NFS when SeaweedFS runs but the mount behind them is dead. It needs installer
+  `v1.4.1` or later on the VM. With an older one, nothing changes and the log says
+  to restart the VM.
+- Changed: an airgapped install without a registry stops before it installs
+  anything when the offline package doesn't hold the images in the form, and names
+  the ones it holds. A package saved with an earlier version holds another
+  SeaweedFS than this version's default.
+- Added: unit tests (`tests/`).
+- Changed: `swfs_password` takes any printable character except a single
+  quote, up to 128 characters (the installer's limit). `v1.4.0` passes it whole
+  to the Admin UI, the Filer, the Master, SMB, Grafana and Caddy. A single quote
+  stays refused: DAP's fabric plugin passes settings on an `export` line that
+  the blueprint single-quotes.
+- Changed: with an installer older than `v1.4.0` on the VM (an older airgapped
+  package), `install_app` refuses a password holding `$`, `"`, `\`, `#`, a
+  space, `*`, `?`, `[` or a colon at the end before the installer runs, as 1.2.1.0's
+  form did, because that installer changes them.
+- Fixed, through the installer: a password over 72 bytes stopped the install
+  ("Failed to hash SWFS_PASSWORD"), and a password of exactly `-n` or `-e`
+  broke the SMB login.
+- Documented: a registry username can't contain a colon or start or end with a
+  space, and a registry password that starts or ends with a space needs Docker
+  29.3 or later on the VM.
+- Documented: a `push` leaves its registry login on the VM, and moving another VM
+  onto the node during a run can break the run's connection.
+
 ## 1.2.1.0 - 2026-11-11
 
 Moves to seaweedfs-installer `v1.3.0` and fixes what was wrong in 1.2.0.0.
