@@ -45,6 +45,8 @@ was never released.
 - Documented: a registry username can't contain a colon or start or end with a
   space, and a registry password that starts or ends with a space needs Docker
   29.3 or later on the VM.
+- Documented: a `push` leaves its registry login on the VM, and moving another VM
+  onto the node during a run can break the run's connection.
 
 ## 1.2.1.0 - 2026-11-11
 

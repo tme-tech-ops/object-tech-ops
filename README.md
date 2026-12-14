@@ -160,6 +160,11 @@ planned as update features.
 - **Uninstalling** an `install` or `install push` deployment uninstalls
   SeaweedFS and deletes its data: objects, the Caddy CA that clients trust, and
   monitoring. Uninstalling a `save` or `push` deployment leaves SeaweedFS alone.
+- **A `push` leaves its registry login on the VM**, readable by root only, also after
+  the deployment is uninstalled. To remove it, run
+  `sudo -E docker logout <Registry URL>` on the VM as the VM user. If an
+  `install push` on that VM uses the same registry, the login is needed for later
+  image pulls.
 - **A reinstall or Heal** of `install_app` keeps SeaweedFS and its S3 keys: when
   SeaweedFS is installed and running, the installer isn't run again. On a VM
   that 1.2.0.0 installed, the installer there is `v1.0.0`, and a re-run would
@@ -203,8 +208,10 @@ reinstalls and uninstalls find the VM on its new node.
   be out of reach for up to an hour, and an update started in that hour waits or
   fails with "Error reading SSH protocol banner". Updating the VM's deployment to
   1.3.0.0 fixes that.
-- **Don't move the VM while an install, update or uninstall is running.** The
-  connection breaks, and the run fails.
+- **Don't move the VM while an install, update or uninstall is running**, and don't
+  move another VM onto its node either. Every node hands out its own management
+  addresses, so the arriving VM can have the same one for a few seconds. Either way
+  the connection breaks. DAP retries the step, but the run can fail.
 
 ### Where the admin password is
 
