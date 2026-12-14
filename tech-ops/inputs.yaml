@@ -28,8 +28,9 @@ inputs:
     display_label: SeaweedFS Container Image
     description: |
       Container image for SeaweedFS. The default is the version the installer pins.
-      latest pulls whatever is newest on the day of the install.
-    default: "chrislusf/seaweedfs:4.30"
+      latest pulls whatever is newest on the day of the install. In airgapped mode
+      without a registry, enter the image the offline package was saved with.
+    default: "chrislusf/seaweedfs:4.54"
     constraints:
       - pattern: '^[A-Za-z0-9][A-Za-z0-9._/:@-]*$'
         error_message: Enter an image reference such as name:tag (no spaces or quotes).
@@ -617,9 +618,9 @@ inputs:
     display_label: Script URL
     description: >
       URL of the SeaweedFS installer script (install-seaweedfs). The default is the
-      installer release this version was tested with, v1.4.0. A GitHub release asset
+      installer release this version was tested with, v1.5.0. A GitHub release asset
       is checked against that release's SHA256SUMS.
-    default: "https://github.com/Chubtoad5/seaweedfs-installer/releases/download/v1.4.0/install-seaweedfs"
+    default: "https://github.com/Chubtoad5/seaweedfs-installer/releases/download/v1.5.0/install-seaweedfs"
     constraints:
       - pattern: '^https?://[^\s'']+/install-seaweedfs$'
         error_message: Enter the URL of install-seaweedfs (no spaces or single quotes).

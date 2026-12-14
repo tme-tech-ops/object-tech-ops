@@ -94,7 +94,11 @@ else
     esac
 fi
 
-if [ -f "$HOME/${OFFLINE_PACKAGE_NAME}" ]; then
+# Only a save deployment has a package: the file can also be another deployment's
+# on the same VM.
+if [ "${RUN_ARG:-install}" != "save" ]; then
+    OFFLINE_PACKAGE_NAME="N/A"
+elif [ -f "$HOME/${OFFLINE_PACKAGE_NAME}" ]; then
     log "Offline package found: ${OFFLINE_PACKAGE_NAME}"
     log "Upload package: ${UPLOAD_OFFLINE_PACKAGE:-false}"
     if [ "$(lower "${UPLOAD_OFFLINE_PACKAGE:-false}")" = "true" ]; then
