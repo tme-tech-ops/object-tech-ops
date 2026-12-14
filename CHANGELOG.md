@@ -3,7 +3,7 @@
 All notable changes to this blueprint are recorded here. The version is also
 the catalog revision to upload the blueprint as.
 
-## 1.3.0.0 - unreleased
+## 1.3.0.0 - 2026-12-14
 
 VMs that move between the nodes of a DDPC cluster, SeaweedFS 4.54, and any
 SeaweedFS password. Same input and capability names as 1.2.1.0. Updating a 1.2.1.0
