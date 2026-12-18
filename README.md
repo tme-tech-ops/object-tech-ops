@@ -181,7 +181,9 @@ change (`4.54 -> 4.58`), or the reason the update would be refused.
   this version), put it on the file server, create a secret for it, and select that secret
   in **Offline Binary Configuration Secret** in the same update as the new image. The
   update refuses to start when the package doesn't hold the images asked for. With a
-  registry, push the new images to it first.
+  registry, push the new images to it first. Save each package on a fresh VM, or remove
+  `~/utilities/container_images_*.tar.gz` on the save VM first: installer `v1.5.0` packs
+  every earlier save's images on that VM into the new package as well.
 - **Back up first.** The upgrade has no automatic rollback. Copy what you can't lose out of
   S3 or the Filer before a large version jump.
 - **The old image stays** on the VM (SeaweedFS is about 1.1 GB). Remove it with
