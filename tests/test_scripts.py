@@ -367,6 +367,10 @@ class PostcheckTests(ScriptCase):
                 (self.t / "home/swfs-save.tar.gz").write_text("x")
                 self.assertNotEqual(0, self.run_script("env_postcheck.sh", RUN_ARG="save", UPLOAD_CODE=code, **upload))
                 self.assertIn(f"answered HTTP {code}", self.log("ctx.log"))
+                self.assertTrue((self.t / "home/swfs-save.tar.gz").exists())
+        # Install again, with the server fixed: it uploads the same package.
+        self.assertEqual(0, self.run_script("env_postcheck.sh", RUN_ARG="save", **upload))
+        self.assertEqual("true", self.capability("offline_package_uploaded"))
 
     def test_credentials_published(self):
         self.run_script("env_postcheck.sh", MINI="yes")

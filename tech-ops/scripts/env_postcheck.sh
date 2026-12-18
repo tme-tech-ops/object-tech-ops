@@ -118,7 +118,9 @@ elif [ -f "$HOME/${OFFLINE_PACKAGE_NAME}" ]; then
         case "$upload_code" in
             2??) ;;
             *)
-                ctx logger error "Failed to upload offline package: ${offline_package_url} answered HTTP ${upload_code}. A 3xx or 401 usually means the Upload URL or its credentials are wrong. The package stays in the VM user's home directory as ${new_offline_package_name}."
+                # Back to its own name, so that running Install again uploads it.
+                mv "$HOME/${new_offline_package_name}" "$HOME/${OFFLINE_PACKAGE_NAME}"
+                ctx logger error "Failed to upload offline package: ${offline_package_url} answered HTTP ${upload_code}. A 3xx or 401 usually means the Upload URL or its credentials are wrong. Fix the Upload URL secret, then run Install on this deployment again: it uploads ${OFFLINE_PACKAGE_NAME} from the VM user's home directory."
                 exit 1
                 ;;
         esac
