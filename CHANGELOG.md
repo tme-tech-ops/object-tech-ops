@@ -25,6 +25,11 @@ capability names as 1.3.0.0, except two hidden inputs that were removed. Updatin
   and an update compares the request with them, not with the form.
 - Fixed: in an update that changes an image, a reinstall used to keep the running
   SeaweedFS and report success. It now stops with "Nothing was changed".
+- Fixed: a `save` with **Upload save package** reported the package as uploaded
+  (`offline_package_uploaded: true`) when the file server answered with a redirect
+  or a 401, so nothing was stored; an airgapped install from that URL then failed
+  with "not in gzip format". The upload now needs a 2xx answer, or the deployment
+  fails and names the HTTP code.
 - Changed: new deployments install SeaweedFS 4.58 (was 4.54) and Caddy 2.11.9 (was
   2.11.3), with the same installer, `v1.5.0`.
 - Removed: the hidden inputs `offline_binary_url` and `offline_binary_access_user`. The

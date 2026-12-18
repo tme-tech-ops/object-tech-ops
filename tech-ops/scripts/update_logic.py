@@ -221,7 +221,7 @@ def warnings(want, old, facts):
         return []
     said = ", ".join(f"{bare(have)} -> {bare(asked)}" for have, asked in changes.values())
     return [f"Upgrading {said}. S3, the Filer, SMB and NFS pause while the containers restart (seconds). An update "
-            "doesn't go back by itself: back up first (README, Upgrading SeaweedFS)."]
+            "doesn't go back by itself: back up first (README, Upgrading SeaweedFS and Caddy)."]
 
 
 def postupdate_problems(want, old, facts):

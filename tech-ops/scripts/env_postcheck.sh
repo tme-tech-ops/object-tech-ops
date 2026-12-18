@@ -110,12 +110,18 @@ elif [ -f "$HOME/${OFFLINE_PACKAGE_NAME}" ]; then
             exit 1
         fi
         offline_package_url="${UPLOAD_BASE_URL}${new_offline_package_name}"
-        if ! curl -ku "${UPLOAD_OFFLINE_PACKAGE_USER}:${UPLOAD_OFFLINE_PACKAGE_PASSWORD}" \
-            -X POST "$offline_package_url" \
-            -F "file=@$HOME/${new_offline_package_name}"; then
-            ctx logger error "Failed to upload offline package."
-            exit 1
-        fi
+        # Only a 2xx answer counts: a wrong URL or password often gets a redirect or a 401,
+        # which curl itself doesn't treat as a failure.
+        upload_code=$(curl -sku "${UPLOAD_OFFLINE_PACKAGE_USER}:${UPLOAD_OFFLINE_PACKAGE_PASSWORD}" \
+            -o /dev/null -w '%{http_code}' -X POST "$offline_package_url" \
+            -F "file=@$HOME/${new_offline_package_name}") || upload_code="000"
+        case "$upload_code" in
+            2??) ;;
+            *)
+                ctx logger error "Failed to upload offline package: ${offline_package_url} answered HTTP ${upload_code}. A 3xx or 401 usually means the Upload URL or its credentials are wrong. The package stays in the VM user's home directory as ${new_offline_package_name}."
+                exit 1
+                ;;
+        esac
         offline_package_uploaded="true"
         log "Offline package uploaded to ${offline_package_url}."
     fi

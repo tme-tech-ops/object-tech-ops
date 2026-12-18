@@ -66,7 +66,7 @@ STUBS = {
     "curl": r'''
         #!/bin/sh
         echo "$*" >> "$T/curl.log"
-        case "$*" in *"-K -"*) cat > /dev/null; printf 200 ;; *http_code*) printf 401 ;; esac
+        case "$*" in *"-K -"*) cat > /dev/null; printf 200 ;; *files.lab*) printf '%s' "${UPLOAD_CODE:-201}" ;; *http_code*) printf 401 ;; esac
     ''',
 }
 # The installer stand-in starts the images it's given, or fails when $INSTALL_FAILS is set.
@@ -357,6 +357,16 @@ class PostcheckTests(ScriptCase):
                     self.assertEqual(moved, not package.exists())
                     self.assertEqual(moved, "files.lab" in self.log("curl.log"))
                     self.assertEqual(str(moved).lower(), self.capability("offline_package_uploaded"))
+
+    def test_upload_needs_a_2xx_answer(self):
+        upload = {"UPLOAD_OFFLINE_PACKAGE": "True", "UPLOAD_BASE_URL": "https://files.lab/up/",
+                  "UPLOAD_OFFLINE_PACKAGE_USER": "u", "UPLOAD_OFFLINE_PACKAGE_PASSWORD": "p"}
+        for code in ("302", "401", "404", "000"):
+            with self.subTest(code=code):
+                self.setUp()
+                (self.t / "home/swfs-save.tar.gz").write_text("x")
+                self.assertNotEqual(0, self.run_script("env_postcheck.sh", RUN_ARG="save", UPLOAD_CODE=code, **upload))
+                self.assertIn(f"answered HTTP {code}", self.log("ctx.log"))
 
     def test_credentials_published(self):
         self.run_script("env_postcheck.sh", MINI="yes")
