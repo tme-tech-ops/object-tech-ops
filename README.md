@@ -189,13 +189,28 @@ change (`4.54 -> 4.58`), or the reason the update would be refused.
 
 ### Going back
 
-An update doesn't go back to a lower version: SeaweedFS can change how it stores data
-between releases, and an older one isn't promised to read it. To go back:
+An update doesn't go back to a lower version: it refuses one. The old images stay on the
+VM, so you can go back by hand and keep the data, the S3 keys, the CA and the shares:
 
-1. Copy the data out (S3 or the Filer).
-2. Uninstall this deployment, which deletes SeaweedFS and its data.
-3. Install a new deployment with the older image and copy the data back. Clients must
-   trust the new Caddy CA.
+1. On the VM, point the compose file at the old image and restart it, for example from
+   4.58 to 4.54:
+
+   ```sh
+   sudo sed -i 's#chrislusf/seaweedfs:4.58#chrislusf/seaweedfs:4.54#g' /opt/seaweedfs/seaweedfs-compose.yaml
+   sudo docker compose -f /opt/seaweedfs/seaweedfs-compose.yaml up -d
+   ```
+
+   For Caddy, change the `caddy:` image the same way.
+2. In DAP, Heal `install_app` with **Force reinstall** ticked. It keeps the running
+   SeaweedFS and records the version it runs.
+3. Update the deployment with the old tag in **SeaweedFS Container Image**. That update
+   changes nothing on the VM, and later updates compare with it. Until you do, any update
+   upgrades to the newer tag again.
+
+SeaweedFS doesn't promise that an older release reads what a newer one wrote. Going back
+one or two releases has worked (4.58 to 4.54 in this version's tests); copy out what you
+can't lose first. If the old image was removed, pull it on the VM first (airgapped: from
+the package it came in).
 
 ### Other things an update does
 
