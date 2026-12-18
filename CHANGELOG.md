@@ -3,6 +3,36 @@
 All notable changes to this blueprint are recorded here. The version is also
 the catalog revision to upload the blueprint as.
 
+## 1.4.0.0 - unreleased
+
+An update can upgrade a running SeaweedFS and Caddy in place. Same input and
+capability names as 1.3.0.0, except two hidden inputs that were removed. Updating a
+1.3.0.0 deployment to it with the same images changes nothing on the VM.
+
+- Added: **SeaweedFS Container Image**, **Caddy Container Image**, **Script URL** and
+  **Offline Binary Configuration Secret** can change in an update. A newer image tag
+  upgrades SeaweedFS or Caddy in place and keeps the data, the S3 keys, the Caddy CA
+  and the SMB and NFS shares. The new images are pulled before anything restarts, and
+  the update checks that both containers run the new images afterwards.
+- Added: the update refuses, before it changes anything, a lower version, a tag that
+  isn't a version (such as `latest`), an image change on a `save` or `push` deployment,
+  an image change with an installer older than `v1.5.0`, and a Script URL older than
+  `v1.5.0`. Preview lists the change or the reason it would be refused.
+- Added: an airgapped deployment upgrades from a new offline package, selected by a
+  new Offline Binary Configuration Secret in the same update. The update stops before
+  it changes anything when the package doesn't hold the images asked for.
+- Added: the deployment records the images and installer the VM runs (`swfs_facts`),
+  and an update compares the request with them, not with the form.
+- Fixed: in an update that changes an image, a reinstall used to keep the running
+  SeaweedFS and report success. It now stops with "Nothing was changed".
+- Changed: new deployments install SeaweedFS 4.58 (was 4.54) and Caddy 2.11.9 (was
+  2.11.3), with the same installer, `v1.5.0`.
+- Removed: the hidden inputs `offline_binary_url` and `offline_binary_access_user`. The
+  offline package's URL and user are read from the Offline Binary Configuration Secret
+  directly.
+- Changed: `tech-ops/scripts/swfs_install.sh` is now `swfs_app.sh` and handles both
+  install and update; `no_drift.py` is replaced by `update_logic.py`.
+
 ## 1.3.0.0 - 2026-12-14
 
 VMs that move between the nodes of a DDPC cluster, SeaweedFS 4.54, and any

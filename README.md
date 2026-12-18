@@ -12,6 +12,7 @@ This blueprint deploys **SeaweedFS** with a **Caddy** reverse proxy on an existi
 
 | Release | DAP | DDPC | Version | Tested |
 |---|---|---|---|---|
+| [`1.4.0.0`](https://github.com/tme-tech-ops/object-tech-ops/releases/tag/1.4.0.0) | 2.1.1.3 | 4.4.0.0 | 1.4.0.0 | yes |
 | [`1.3.0.0`](https://github.com/tme-tech-ops/object-tech-ops/releases/tag/1.3.0.0) | 2.1.1.3 | 4.4.0.0 | 1.3.0.0 | yes |
 | [`1.2.1.0`](https://github.com/tme-tech-ops/object-tech-ops/releases/tag/1.2.1.0) | 2.1.1.0 | 4.3.0.0 | 1.2.1.0 | yes |
 | [`1.2.0.0`](https://github.com/tme-tech-ops/object-tech-ops/releases/tag/1.2.0.0) | 2.1.1.0 | 4.3.0.0 | 1.2.0.0 | yes |
@@ -28,6 +29,7 @@ Each version runs a fixed release of
 
 | Blueprint | Installer |
 |---|---|
+| 1.4.0.0 | [`v1.5.0`](https://github.com/Chubtoad5/seaweedfs-installer/releases/tag/v1.5.0), checked against the release's `SHA256SUMS` |
 | 1.3.0.0 | [`v1.5.0`](https://github.com/Chubtoad5/seaweedfs-installer/releases/tag/v1.5.0), checked against the release's `SHA256SUMS` |
 | 1.2.1.0 | [`v1.3.0`](https://github.com/Chubtoad5/seaweedfs-installer/releases/tag/v1.3.0), checked against the release's `SHA256SUMS` |
 | 1.2.0.0 | commit `530e0b4`, since tagged [`v1.0.0`](https://github.com/Chubtoad5/seaweedfs-installer/releases/tag/v1.0.0) |
@@ -76,8 +78,8 @@ Text inputs are validated in the form; each input's description says what it acc
 | Display Name | Input Key | Default | Description |
 |---|---|---|---|
 | Host FQDN | `host_fqdn` | `""` | Base FQDN for the host (e.g. `myhost.edge.lab`). Used to construct sub-domain FQDNs for each service. Caddy generates TLS certificates automatically per sub-domain. Leave blank to use `hostname.edge.lab`. |
-| SeaweedFS Container Image | `swfs_image` | `chrislusf/seaweedfs:4.54` | Container image for SeaweedFS. The default is the version the installer pins; `latest` pulls whatever is newest on the day of the install. In airgapped mode without a registry, enter the image the offline package was saved with. |
-| Caddy Container Image | `caddy_image` | `caddy:2.11.3` | Container image for Caddy reverse proxy. Same as above. |
+| SeaweedFS Container Image | `swfs_image` | `chrislusf/seaweedfs:4.58` | Container image for SeaweedFS. The default is the version this blueprint was tested with; `latest` pulls whatever is newest on the day of the install. In airgapped mode without a registry, enter the image the offline package was saved with. Can be changed by an update: see [Upgrading SeaweedFS and Caddy](#upgrading-seaweedfs-and-caddy). |
+| Caddy Container Image | `caddy_image` | `caddy:2.11.9` | Container image for Caddy reverse proxy. Same as above. |
 | SeaweedFS Username | `swfs_user` | `admin` | Username for SeaweedFS Admin UI, Filer, Master, SMB, and Grafana; also the Linux user for the SMB share. |
 | SeaweedFS Password | `swfs_password` | `changeme` | Password for SeaweedFS Admin UI, Filer, Master, SMB, and Grafana, up to 128 characters. Any printable character works except a single quote (`'`), which DAP can't pass to the VM. An installer older than `v1.4.0` (an older airgapped package) changes `$`, `"`, `\`, `#`, a space, `*`, `?`, `[` and a colon at the end, so the install refuses those with it. |
 | Admin FQDN | `swfs_admin_fqdn` | `""` | FQDN for SeaweedFS Admin UI and Caddy landing page. Defaults to `admin.<HOST_FQDN>` if left empty. |
@@ -122,9 +124,9 @@ Text inputs are validated in the form; each input's description says what it acc
 | Display Name | Input Key | Default | Description |
 |---|---|---|---|
 | Install Task | `run_arg` | `install` | Operation to perform. Options: `install` (from the internet), `install push` (push the images to a local registry, then install from it), `save` (create offline archive), `push` (push the images to a local registry and install nothing: pulled from the internet, or taken from a save archive extracted in the VM user's home directory). `install push` and `push` need Registry URL and the Registry Authentication Secret. Mutually exclusive with Airgapped Mode. |
-| Script URL | `script_url` | *(installer release `v1.5.0`)* | URL of `install-seaweedfs`. A GitHub release asset is checked against that release's `SHA256SUMS`. Mutually exclusive with Airgapped Mode. |
+| Script URL | `script_url` | *(installer release `v1.5.0`)* | URL of `install-seaweedfs`. A GitHub release asset is checked against that release's `SHA256SUMS`. Mutually exclusive with Airgapped Mode. An update can move it to `v1.5.0` or a later release. |
 | Airgapped Mode | `offline_mode` | `false` | Set to `true` to download and install from the specified offline package. |
-| Offline Binary Configuration Secret | `offline_binary_secret` | *(optional)* | Secret containing the URL, username, access token, and version of the offline archive binary. Only shown when Airgapped Mode is enabled. |
+| Offline Binary Configuration Secret | `offline_binary_secret` | *(optional)* | Secret containing the URL, username, access token, and version of the offline archive binary. Only shown when Airgapped Mode is enabled. An update can change it, together with an image. |
 | Registry Authentication Secret | `registry_secret` | *(optional)* | Secret containing username and password for a local container registry. Required for `install push` or `push` tasks, or offline installs from a local registry. |
 | Registry URL | `registry_url` | `""` | Host and port of the local container registry, such as `myregistry.lab:5000`, with no `https://`. Ignored by `save`. |
 | Upload save package | `upload_package` | `false` | Only for the `save` install task. Uploads the offline archive to a file server after creation. |
@@ -152,11 +154,50 @@ After a successful deployment the following capabilities are available:
 
 ## Updating a Deployment
 
-SeaweedFS is installed once, at install. Every input is locked and an update
-never re-runs the installer, so an update with no change, or a move to a new
-revision of this blueprint, leaves SeaweedFS, its data and its S3 keys as they
-are. Image upgrades, the SMB/NFS/MQ/monitoring switches and stable S3 keys are
-planned as update features.
+An update can change four inputs: **SeaweedFS Container Image**, **Caddy Container
+Image**, **Script URL** and **Offline Binary Configuration Secret**. Every other input is
+locked. An update with no change, or a move to a new revision of this blueprint, leaves
+SeaweedFS, its data and its S3 keys as they are. The SMB/NFS/MQ/monitoring switches and
+the monitoring images can't change yet.
+
+### Upgrading SeaweedFS and Caddy
+
+Update the deployment with a newer tag in **SeaweedFS Container Image** or **Caddy
+Container Image**, such as `chrislusf/seaweedfs:4.58`. Use **Preview** first: it lists the
+change (`4.54 -> 4.58`), or the reason the update would be refused.
+
+- **What happens.** The update checks the VM (both containers running, installer `v1.5.0`
+  or later, 2 GB free for Docker), pulls the new images while the old ones still run, then
+  runs the installer with the deployment's settings. The containers restart with the new
+  images: S3, the Filer, SMB and NFS pause for some seconds. Data, S3 keys, the Caddy CA
+  and the shares stay. If a pull fails, nothing is changed.
+- **What is refused**, before anything changes: a lower version, a tag that isn't a
+  version (such as `latest`), an image change on a `save` or `push` deployment (create a
+  new one), and a Script URL older than `v1.5.0`. An older installer can issue new S3 keys.
+- **A deployment installed before 1.4.0.0** runs installer `v1.5.0` if 1.3.0.0 installed
+  it. With an older one (1.2.x), the update is refused until **Script URL** is set to
+  `v1.5.0` in the same update; that update runs the new installer once.
+- **Airgapped.** Save a new offline package with the new images (a `save` deployment of
+  this version), put it on the file server, create a secret for it, and select that secret
+  in **Offline Binary Configuration Secret** in the same update as the new image. The
+  update refuses to start when the package doesn't hold the images asked for. With a
+  registry, push the new images to it first.
+- **Back up first.** The upgrade has no automatic rollback. Copy what you can't lose out of
+  S3 or the Filer before a large version jump.
+- **The old image stays** on the VM (SeaweedFS is about 1.1 GB). Remove it with
+  `sudo docker image prune` when the upgrade has run well.
+
+### Going back
+
+An update doesn't go back to a lower version: SeaweedFS can change how it stores data
+between releases, and an older one isn't promised to read it. To go back:
+
+1. Copy the data out (S3 or the Filer).
+2. Uninstall this deployment, which deletes SeaweedFS and its data.
+3. Install a new deployment with the older image and copy the data back. Clients must
+   trust the new Caddy CA.
+
+### Other things an update does
 
 - **Uninstalling** an `install` or `install push` deployment uninstalls
   SeaweedFS and deletes its data: objects, the Caddy CA that clients trust, and
@@ -167,7 +208,9 @@ planned as update features.
   `install push` on that VM uses the same registry, the login is needed for later
   image pulls.
 - **A reinstall or Heal** of `install_app` keeps SeaweedFS and its S3 keys: when
-  SeaweedFS is installed and running, the installer isn't run again. On a VM
+  SeaweedFS is installed and running, the installer isn't run again. In an update that
+  changes an image, a reinstall (**Automatically reinstall**) doesn't upgrade: it stops
+  with "Nothing was changed". Run the update again without it. On a VM
   that 1.2.0.0 installed, the installer there is `v1.0.0`, and a re-run would
   issue new S3 keys. Installer `v1.1.0` and later keep the keys, and `v1.3.0`
   leaves Samba and NFS running when a run changes nothing. If SeaweedFS is
@@ -179,7 +222,7 @@ planned as update features.
   installer, which repairs them and keeps the S3 keys. This needs installer
   `v1.4.1` or later on the VM. With an older one, nothing changes and the log says
   to restart the VM.
-- **Updating an older deployment to 1.3.0.0** changes nothing on
+- **Updating an older deployment to 1.3.0.0 or 1.4.0.0** with the same images changes nothing on
   the VM: SeaweedFS keeps its version, the installer copy it already has stays in
   place, and the deployment
   keeps the Script URL it was installed with. A deployment that runs an
@@ -187,8 +230,8 @@ planned as update features.
   `/opt/seaweedfs` stays readable to the VM's local accounts, so they can read
   the admin password in `/opt/seaweedfs/mini/mini.options` (on these VMs, the VM
   user, who has sudo anyway, and the SMB account, which can't log in), and the
-  password stays visible in `ps` as on every release. A planned update feature
-  will re-run the installer.
+  password stays visible in `ps` as on every release. An update that sets Script
+  URL to `v1.5.0` re-runs the installer, which changes both.
 - **Several deployments on one VM** (an `install` beside a `save` or `push`)
   share `~/install-seaweedfs`. The newest deployment's installer replaces it,
   and the older deployment's uninstall or Heal then runs that one.
