@@ -1,9 +1,10 @@
 dsl_definitions:
 
-  # For the nodes that only do something when the deployment is installed: they
-  # never drift, so an update never re-runs the installer or its checks.
-  no_drift: &no_drift
-    implementation: tech-ops/scripts/no_drift.py
+  # Update logic on the orchestrator, with no SSH: the guard (update_checks),
+  # the drift checks, and install_app's postupdate. See
+  # tech-ops/scripts/update_logic.py.
+  update_logic: &update_logic
+    implementation: tech-ops/scripts/update_logic.py
     executor: central_deployment_agent
 
 # The fabric plugin passes process.env as unquoted `export NAME=value`, so every
@@ -72,6 +73,72 @@ dsl_definitions:
       vm_ref: { get_environment_capability: vm_name_id }
       stored_target_id: { get_environment_capability: proxy_target_id }
 
+# Every SeaweedFS setting, for install_app's create and update. run_script writes
+# them to an env file on the VM, not to the event log, and swfs_app.sh deletes
+# that file first.
+  swfs_app: &swfs_app
+    executor: central_deployment_agent
+    implementation: fabric.fabric_plugin.tasks.run_script
+    inputs:
+      script_path: tech-ops/scripts/swfs_app.sh
+      process:
+        env:
+          <<: *swfs_env
+          RUN_ARG: *install_task
+          OFFLINE_MODE: { get_input: offline_mode }
+          # Recorded in swfs_facts, so an update sees when Script URL changes.
+          # Hidden by airgapped mode, it arrives as null.
+          SCRIPT_URL: { concat: ["'", { jmespath: ["[0] || ''", [{ get_input: script_url }]] }, "'"] }
+          REG_URL: { concat: ["'", { jmespath: ["[0] || ''", [{ get_input: registry_url }]] }, "'"] }
+          REG_USER: { concat: ["'", { get_input: registry_access_user }, "'"] }
+          REG_PASS: { concat: ["'", { get_secret: [ { get_input: registry_secret }, password ] }, "'"] }
+      hide_output: { get_input: hide_log_output }
+      proxy_settings: *vm_proxy_settings
+      fabric_env: *vm_fabric_env
+      non_recoverable_error_exit_codes: [1]
+
+# The offline package's URL and user come straight from the secret, so an update
+# that selects another secret downloads from it.
+  env_precheck_op: &env_precheck_op
+    implementation: fabric.fabric_plugin.tasks.run_script
+    inputs:
+      script_path: tech-ops/scripts/env_precheck.sh
+      process:
+        env:
+          OFFLINE_MODE: { get_input: offline_mode }
+          OFFLINE_BINARY_URL: { concat: ["'", { get_secret: [ { get_input: offline_binary_secret }, binary_image_url ] }, "'"] }
+          OFFLINE_BINARY_USER: { concat: ["'", { get_secret: [ { get_input: offline_binary_secret }, binary_image_access_user ] }, "'"] }
+          OFFLINE_BINARY_PASSWORD: { concat: ["'", { get_secret: [ { get_input: offline_binary_secret }, binary_image_access_token ] }, "'"] }
+          SCRIPT_URL: { concat: ["'", { get_input: script_url }, "'"] }
+      fabric_env: *vm_fabric_env
+      hide_output: { get_input: hide_log_output }
+      proxy_settings: *vm_proxy_settings
+      non_recoverable_error_exit_codes: [1]
+
+  env_postcheck_op: &env_postcheck_op
+    implementation: fabric.fabric_plugin.tasks.run_script
+    inputs:
+      script_path: tech-ops/scripts/env_postcheck.sh
+      process:
+        env:
+          RUN_ARG: *install_task
+          SWFS_USER: { concat: ["'", { get_input: swfs_user }, "'"] }
+          SWFS_PASSWORD: { concat: ["'", { get_input: swfs_password }, "'"] }
+          SWFS_ADMIN_PORT: { get_input: swfs_admin_port }
+          SWFS_MASTER_PORT: { get_input: swfs_master_port }
+          SWFS_FILER_PORT: { get_input: swfs_filer_port }
+          SWFS_S3_PORT: { get_input: swfs_s3_port }
+          GRAFANA_PORT: { get_input: grafana_port }
+          DEFAULT_FILER_DIR_NAME: { concat: ["'", { get_input: default_filer_dir_name }, "'"] }
+          UPLOAD_OFFLINE_PACKAGE: { get_input: upload_package }
+          UPLOAD_BASE_URL: { concat: ["'", { get_input: upload_binary_url }, "'"] }
+          UPLOAD_OFFLINE_PACKAGE_USER: { concat: ["'", { get_input: upload_binary_access_user }, "'"] }
+          UPLOAD_OFFLINE_PACKAGE_PASSWORD: { concat: ["'", { get_secret: [ { get_input: upload_binary_secret }, binary_image_access_token ] }, "'"] }
+      fabric_env: *vm_fabric_env
+      hide_output: { get_input: hide_log_output }
+      proxy_settings: *vm_proxy_settings
+      non_recoverable_error_exit_codes: [1]
+
 # Get VM info
   get_vm_info_inputs: &get_vm_info_inputs
     script_path: tech-ops/scripts/get_vm_info.sh
@@ -96,57 +163,55 @@ node_templates:
 
   # A failed script exits 1 and isn't retried: a retry of install_app would
   # re-run the installer for 15 minutes or more.
+  # Refuses an update SeaweedFS can't take (a lower version, a tag that isn't a
+  # version, an image change on a save deployment, an installer too old): the
+  # reasons are its drift, and its update raises with them. Its create raises
+  # too, which is what runs when "Run automatic reinstall" reinstalls it. The
+  # other nodes report no drift for a refused change, so they leave SeaweedFS alone.
+  update_checks:
+    type: dell.nodes.Root
+    interfaces:
+      dell.interfaces.lifecycle:
+        create: *update_logic
+        check_drift: *update_logic
+        update: *update_logic
+        postupdate: *update_logic
+    relationships:
+      - type: dell.relationships.depends_on
+        target: vm_info
+
+  # A failed script exits 1 and isn't retried: a retry of install_app would
+  # re-run the installer for 15 minutes or more.
   env_precheck:
     type: dell.nodes.Root
     interfaces:
       dell.interfaces.lifecycle:
         precreate: *vm_node
-        create:
-          implementation: fabric.fabric_plugin.tasks.run_script
-          inputs:
-            script_path: tech-ops/scripts/env_precheck.sh
-            process:
-              env:
-                OFFLINE_MODE: { get_input: offline_mode }
-                OFFLINE_BINARY_URL: { concat: ["'", { get_input: offline_binary_url }, "'"] }
-                OFFLINE_BINARY_USER: { concat: ["'", { get_input: offline_binary_access_user }, "'"] }
-                OFFLINE_BINARY_PASSWORD: { concat: ["'", { get_secret: [ { get_input: offline_binary_secret }, binary_image_access_token ] }, "'"] }
-                SCRIPT_URL: { concat: ["'", { get_input: script_url }, "'"] }
-            fabric_env: *vm_fabric_env
-            hide_output: { get_input: hide_log_output }
-            proxy_settings: *vm_proxy_settings
-            non_recoverable_error_exit_codes: [1]
-        check_drift: *no_drift
+        create: *env_precheck_op
+        # Drift when Script URL changes, or airgapped when an image changes:
+        # update downloads the installer or the offline package again.
+        check_drift: *update_logic
+        preupdate: *vm_node
+        update: *env_precheck_op
     relationships:
-       - type: dell.relationships.depends_on
-         target: vm_info
+      - type: dell.relationships.depends_on
+        target: update_checks
 
   # Runs the installer. Outside the install workflow an installed SeaweedFS is
-  # kept (see tech-ops/scripts/swfs_install.sh); stop uninstalls it only when
-  # the deployment is uninstalled (tech-ops/scripts/swfs_stop.sh).
+  # kept (see tech-ops/scripts/swfs_app.sh); stop uninstalls it only when the
+  # deployment is uninstalled (tech-ops/scripts/swfs_stop.sh).
   install_app:
     type: dell.nodes.Root
     interfaces:
       dell.interfaces.lifecycle:
         precreate: *vm_node
-        create:
-          executor: central_deployment_agent
-          implementation: fabric.fabric_plugin.tasks.run_script
-          inputs:
-            script_path: tech-ops/scripts/swfs_install.sh
-            process:
-              env:
-                <<: *swfs_env
-                RUN_ARG: *install_task
-                OFFLINE_MODE: { get_input: offline_mode }
-                REG_URL: { concat: ["'", { jmespath: ["[0] || ''", [{ get_input: registry_url }]] }, "'"] }
-                REG_USER: { concat: ["'", { get_input: registry_access_user }, "'"] }
-                REG_PASS: { concat: ["'", { get_secret: [ { get_input: registry_secret }, password ] }, "'"] }
-            hide_output: { get_input: hide_log_output }
-            proxy_settings: *vm_proxy_settings
-            fabric_env: *vm_fabric_env
-            non_recoverable_error_exit_codes: [1]
-        check_drift: *no_drift
+        create: *swfs_app
+        # Drift when SeaweedFS needs work. See tech-ops/scripts/update_logic.py.
+        check_drift: *update_logic
+        preupdate: *vm_node
+        update: *swfs_app
+        # Fails the update if SeaweedFS isn't as requested afterwards.
+        postupdate: *update_logic
         prestop: *vm_node
         stop:
           executor: central_deployment_agent
@@ -168,30 +233,11 @@ node_templates:
     interfaces:
       dell.interfaces.lifecycle:
         precreate: *vm_node
-        create:
-          implementation: fabric.fabric_plugin.tasks.run_script
-          inputs:
-            script_path: tech-ops/scripts/env_postcheck.sh
-            process:
-              env:
-                RUN_ARG: *install_task
-                SWFS_USER: { concat: ["'", { get_input: swfs_user }, "'"] }
-                SWFS_PASSWORD: { concat: ["'", { get_input: swfs_password }, "'"] }
-                SWFS_ADMIN_PORT: { get_input: swfs_admin_port }
-                SWFS_MASTER_PORT: { get_input: swfs_master_port }
-                SWFS_FILER_PORT: { get_input: swfs_filer_port }
-                SWFS_S3_PORT: { get_input: swfs_s3_port }
-                GRAFANA_PORT: { get_input: grafana_port }
-                DEFAULT_FILER_DIR_NAME: { concat: ["'", { get_input: default_filer_dir_name }, "'"] }
-                UPLOAD_OFFLINE_PACKAGE: { get_input: upload_package }
-                UPLOAD_BASE_URL: { concat: ["'", { get_input: upload_binary_url }, "'"] }
-                UPLOAD_OFFLINE_PACKAGE_USER: { concat: ["'", { get_input: upload_binary_access_user }, "'"] }
-                UPLOAD_OFFLINE_PACKAGE_PASSWORD: { concat: ["'", { get_secret: [ { get_input: upload_binary_secret }, binary_image_access_token ] }, "'"] }
-            fabric_env: *vm_fabric_env
-            hide_output: { get_input: hide_log_output }
-            proxy_settings: *vm_proxy_settings
-            non_recoverable_error_exit_codes: [1]
-        check_drift: *no_drift
+        create: *env_postcheck_op
+        # Drift whenever install_app drifts: update refreshes the capabilities.
+        check_drift: *update_logic
+        preupdate: *vm_node
+        update: *env_postcheck_op
     relationships:
        - type: dell.relationships.depends_on
          target: install_app

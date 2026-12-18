@@ -24,13 +24,15 @@ inputs:
     type: string
     hidden: false
     required: true
-    allow_update: false
+    allow_update: true
     display_label: SeaweedFS Container Image
     description: |
-      Container image for SeaweedFS. The default is the version the installer pins.
-      latest pulls whatever is newest on the day of the install. In airgapped mode
-      without a registry, enter the image the offline package was saved with.
-    default: "chrislusf/seaweedfs:4.54"
+      Container image for SeaweedFS. The default is the version this blueprint was
+      tested with. In airgapped mode without a registry, enter the image the offline
+      package was saved with. An update to a newer tag upgrades SeaweedFS in place,
+      keeping its data, S3 keys and shares; a lower version or a tag that isn't a
+      version (such as latest) is refused. Back up first.
+    default: "chrislusf/seaweedfs:4.58"
     constraints:
       - pattern: '^[A-Za-z0-9][A-Za-z0-9._/:@-]*$'
         error_message: Enter an image reference such as name:tag (no spaces or quotes).
@@ -42,12 +44,13 @@ inputs:
     type: string
     hidden: false
     required: true
-    allow_update: false
+    allow_update: true
     display_label: Caddy Container Image
     description: |
-      Container image for Caddy reverse proxy. The default is the version the
-      installer pins. latest pulls whatever is newest on the day of the install.
-    default: "caddy:2.11.3"
+      Container image for the Caddy reverse proxy. The default is the version this
+      blueprint was tested with. An update to a newer tag upgrades Caddy in place,
+      keeping its CA; a lower version or a tag that isn't a version is refused.
+    default: "caddy:2.11.9"
     constraints:
       - pattern: '^[A-Za-z0-9][A-Za-z0-9._/:@-]*$'
         error_message: Enter an image reference such as name:tag (no spaces or quotes).
@@ -530,11 +533,13 @@ inputs:
     type: secret_key
     hidden: false
     only_with: offline_mode
-    allow_update: false
+    allow_update: true
     display_label: Offline Binary Configuration Secret
     description: |
       Secret containing url, username, access_token, and
-      version of the offline archive binary.
+      version of the offline archive binary. To upgrade, select a secret
+      pointing to a package saved for the new images, in the same update
+      as the new image.
     constraints:
     - type: binary_configuration
       error_message: Select a secret of type binary_configuration.
@@ -614,12 +619,13 @@ inputs:
     type: string
     hidden: false
     exclusive_with: offline_mode
-    allow_update: false
+    allow_update: true
     display_label: Script URL
     description: >
       URL of the SeaweedFS installer script (install-seaweedfs). The default is the
       installer release this version was tested with, v1.5.0. A GitHub release asset
-      is checked against that release's SHA256SUMS.
+      is checked against that release's SHA256SUMS. An update can move to a newer
+      release (v1.5.0 or later), which runs once with the deployment's settings.
     default: "https://github.com/Chubtoad5/seaweedfs-installer/releases/download/v1.5.0/install-seaweedfs"
     constraints:
       - pattern: '^https?://[^\s'']+/install-seaweedfs$'
@@ -691,32 +697,6 @@ inputs:
       index: 35
 
 # Hidden Inputs
-
-  offline_binary_url:
-    type: string
-    hidden: true
-    allow_update: false
-    display_label: Offline Binary URL
-    description: |
-      URL of the OS Image that will be used to create
-      the Virtual Machine.
-    default:
-      get_secret:
-      - get_input: offline_binary_secret
-      - binary_image_url
-
-  offline_binary_access_user:
-    type: string
-    allow_update: false
-    hidden: true
-    display_label: Offline Binary Username
-    description: |
-      User name of the Repository of the Image Binary that will be
-      used to create the Virtual Machine.
-    default:
-      get_secret:
-      - get_input: offline_binary_secret
-      - binary_image_access_user
 
   upload_binary_url:
     type: string

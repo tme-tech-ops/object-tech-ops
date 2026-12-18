@@ -1,5 +1,5 @@
-"""Runs swfs_install.sh and env_postcheck.sh with stand-ins for ctx, sudo, docker,
-findmnt, curl and the installer, so their paths can be checked without a VM.
+"""Runs swfs_app.sh and env_postcheck.sh with stand-ins for ctx, sudo, docker,
+findmnt, curl, df and the installer, so their paths can be checked without a VM.
 
 Run from the repo root: python3 -m unittest discover -s tests
 TEST_SHELL=bash runs the scripts in another shell than sh.
@@ -20,6 +20,7 @@ STUBS = {
         #!/bin/sh
         echo "$*" >> "$T/ctx.log"
         [ "$1" = "workflow-id" ] && echo "$WORKFLOW"
+        [ "$1 $2" = "operation name" ] && echo "dell.interfaces.lifecycle.$OP"
         exit 0
     ''',
     # sudo: runs the command as this user. .install-state is there when $STATE is yes.
@@ -27,6 +28,12 @@ STUBS = {
         #!/bin/sh
         while [ $# -gt 0 ]; do case "$1" in -E|-n) shift ;; *) break ;; esac; done
         [ "$1 $2 $3" = "test -f /opt/seaweedfs/.install-state" ] && { [ "$STATE" = yes ]; exit; }
+        # The marker lives in the test folder.
+        for a do
+            shift
+            case "$a" in /opt/seaweedfs/.object-tech-ops) a="$T/marker" ;; esac
+            set -- "$@" "$a"
+        done
         exec "$@"
     ''',
     "docker": r'''
@@ -34,7 +41,17 @@ STUBS = {
         case "$1" in
             ps) [ "$MINI" = yes ] && echo seaweed-mini; exit 0 ;;
             image) case " $LOADED " in *" $3 "*) exit 0 ;; esac; exit 1 ;;
+            info) echo /var/lib/docker; exit 0 ;;
+            pull) echo "$3" >> "$T/pulls"; case " $NOPULL " in *" $3 "*) exit 1 ;; esac; exit 0 ;;
             inspect)
+                case "$3" in *Config.Image*)
+                    case "$4" in
+                        seaweed-mini) cat "$T/live_swfs" 2>/dev/null || exit 1 ;;
+                        seaweed-caddy) cat "$T/live_caddy" 2>/dev/null || exit 1 ;;
+                        *) exit 1 ;;
+                    esac
+                    exit 0 ;;
+                esac
                 case "$4" in
                     seaweed-mount) [ "$MOUNT" = off ] && exit 1; [ "$MOUNT" = stopped ] && echo false || echo true ;;
                     seaweed-mini) [ "$MINI" = yes ] && echo true || echo false ;;
@@ -45,15 +62,21 @@ STUBS = {
     "findmnt": '#!/bin/sh\n[ "$MOUNT" = gone ] && exit 1\necho fuse.seaweedfs\n',
     "timeout": '#!/bin/sh\n[ "$MOUNT" = live ]\n',
     "sleep": '#!/bin/sh\necho x >> "$T/sleeps"\n',
+    "df": '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/x 1 1 ${FREE:-9999999} 1% /"\n',
     "curl": r'''
         #!/bin/sh
         echo "$*" >> "$T/curl.log"
         case "$*" in *"-K -"*) cat > /dev/null; printf 200 ;; *http_code*) printf 401 ;; esac
     ''',
 }
+# The installer stand-in starts the images it's given, or fails when $INSTALL_FAILS is set.
 INSTALLER = '''#!/bin/sh
 SCRIPT_VERSION="%s"
 echo "$*" >> "$T/installer.log"
+[ -n "${INSTALL_FAILS:-}" ] && exit 1
+printf '%%s' "${SWFS_IMAGE}" > "$T/live_swfs"
+printf '%%s' "${CADDY_IMAGE}" > "$T/live_caddy"
+exit 0
 '''
 PACKAGE = """# SeaweedFS Installer Save Archive
 # Created: today
@@ -91,7 +114,7 @@ class ScriptCase(unittest.TestCase):
         env_file = self.t / f"env-{name}"
         env_file.write_text("export SWFS_PASSWORD='secret'\n")
         settings = {"PATH": f"{self.t / 'bin'}:{os.environ['PATH']}", "HOME": str(self.t / "home"), "T": str(self.t),
-                    "WORKFLOW": "install", "STATE": "no", "MINI": "no", "MOUNT": "live", "LOADED": "",
+                    "WORKFLOW": "install", "OP": "create", "STATE": "no", "MINI": "no", "MOUNT": "live", "LOADED": "",
                     "RUN_ARG": "install", "OFFLINE_MODE": "False", "ENABLE_MONITORING": "False", "REG_URL": "",
                     "SWFS_IMAGE": "chrislusf/seaweedfs:4.54", "CADDY_IMAGE": "caddy:2.11.3",
                     "LOKI_IMAGE": "grafana/loki:3.4.2", "SWFS_USER": "admin", "SWFS_PASSWORD": "secret"}
@@ -108,7 +131,7 @@ class ScriptCase(unittest.TestCase):
 
 class InstallTests(ScriptCase):
     def install(self, **values):
-        return self.run_script("swfs_install.sh", **values)
+        return self.run_script("swfs_app.sh", **values)
 
     def heal(self, **values):
         return self.install(**{"WORKFLOW": "heal", "STATE": "yes", "MINI": "yes", **values})
@@ -176,6 +199,138 @@ class InstallTests(ScriptCase):
     def test_online_ignores_a_package_list(self):
         self.package()
         self.assertEqual(0, self.install())
+
+
+class UpdateTests(ScriptCase):
+    """install_app's update: runs only when update_logic.py found work."""
+
+    def setUp(self):
+        super().setUp()
+        self.running("chrislusf/seaweedfs:4.54", "caddy:2.11.3")
+
+    def running(self, swfs, caddy):
+        (self.t / "live_swfs").write_text(swfs)
+        (self.t / "live_caddy").write_text(caddy)
+
+    def marker(self):
+        """A marker for the installer that's there now: the last run used it."""
+        import hashlib
+        digest = hashlib.sha256((self.t / "home/install-seaweedfs").read_bytes()).hexdigest()
+        (self.t / "marker").write_text(f"INSTALLER_SHA256={digest}\n")
+
+    def update(self, **values):
+        return self.run_script("swfs_app.sh", **{"WORKFLOW": "update", "OP": "update", "STATE": "yes",
+                                                 "MINI": "yes", **values})
+
+    def facts(self):
+        lines = [line for line in self.log("ctx.log").splitlines() if line.startswith("instance runtime-properties swfs_facts")]
+        return lines[-1] if lines else ""
+
+    def test_nothing_to_do_but_record(self):
+        self.assertEqual(0, self.update())
+        self.assertEqual("", self.log("installer.log"))
+        self.assertIn('"swfs_image": "chrislusf/seaweedfs:4.54"', self.facts())
+        self.assertIn('"installer_version": "1.5.0"', self.facts())
+        self.assertTrue((self.t / "marker").exists())
+
+    def test_upgrade(self):
+        self.marker()
+        code = self.update(SWFS_IMAGE="chrislusf/seaweedfs:4.58", CADDY_IMAGE="caddy:2.11.9")
+        self.assertEqual(0, code, self.log("ctx.log"))
+        self.assertEqual("chrislusf/seaweedfs:4.58\ncaddy:2.11.9\n", self.log("pulls"))
+        self.assertEqual("install\n", self.log("installer.log"))
+        self.assertIn("Upgrading SeaweedFS chrislusf/seaweedfs:4.54 -> chrislusf/seaweedfs:4.58, Caddy caddy:2.11.3 -> caddy:2.11.9",
+                      self.log("ctx.log"))
+        self.assertIn('"swfs_image": "chrislusf/seaweedfs:4.58", "caddy_image": "caddy:2.11.9"', self.facts())
+
+    def test_only_the_changed_image_is_pulled(self):
+        self.marker()
+        self.assertEqual(0, self.update(SWFS_IMAGE="chrislusf/seaweedfs:4.58"))
+        self.assertEqual("chrislusf/seaweedfs:4.58\n", self.log("pulls"))
+
+    def test_a_tag_that_cannot_be_pulled_changes_nothing(self):
+        self.marker()
+        self.assertEqual(1, self.update(SWFS_IMAGE="chrislusf/seaweedfs:4.99", NOPULL="chrislusf/seaweedfs:4.99"))
+        self.assertIn("Couldn't pull chrislusf/seaweedfs:4.99", self.log("ctx.log"))
+        self.assertIn("Nothing was changed", self.log("ctx.log"))
+        self.assertEqual("", self.log("installer.log"))
+
+    def test_too_little_disk_changes_nothing(self):
+        self.marker()
+        self.assertEqual(1, self.update(SWFS_IMAGE="chrislusf/seaweedfs:4.58", FREE="1048576"))
+        self.assertIn("needs 2 GB free", self.log("ctx.log"))
+        self.assertEqual("", self.log("pulls") + self.log("installer.log"))
+
+    def test_an_old_installer_changes_nothing(self):
+        for version in ("1.4.1", ""):
+            with self.subTest(version=version):
+                self.setUp()
+                self.installer(version)
+                self.assertEqual(1, self.update(SWFS_IMAGE="chrislusf/seaweedfs:4.58"))
+                self.assertIn("needs v1.5.0 or later", self.log("ctx.log"))
+                self.assertEqual("", self.log("installer.log"))
+
+    def test_seaweedfs_down_changes_nothing(self):
+        self.assertEqual(1, self.update(MINI="no", SWFS_IMAGE="chrislusf/seaweedfs:4.58"))
+        self.assertIn("SeaweedFS isn't running", self.log("ctx.log"))
+        self.assertEqual("", self.log("installer.log"))
+
+    def test_a_new_installer_runs_once(self):
+        self.marker()
+        self.installer("1.5.1")
+        self.assertEqual(0, self.update())
+        self.assertEqual("install\n", self.log("installer.log"))
+        self.assertEqual("", self.log("pulls"))
+
+    def test_installer_failure(self):
+        self.marker()
+        self.assertEqual(1, self.update(SWFS_IMAGE="chrislusf/seaweedfs:4.58", INSTALL_FAILS="1"))
+        self.assertIn("run the same update again", self.log("ctx.log"))
+
+    def test_registry_copy_counts_as_the_same_image(self):
+        self.running("reg.lab:443/chrislusf/seaweedfs:4.54", "reg.lab:443/library/caddy:2.11.3")
+        self.marker()
+        self.assertEqual(0, self.update(REG_URL="reg.lab:443", REG_USER="u", REG_PASS="p"))
+        self.assertEqual("", self.log("installer.log"))
+
+    def test_registry_upgrade_pulls_nothing_itself(self):
+        self.running("reg.lab:443/chrislusf/seaweedfs:4.54", "reg.lab:443/library/caddy:2.11.3")
+        self.marker()
+        self.assertEqual(0, self.update(REG_URL="reg.lab:443", REG_USER="u", REG_PASS="p", RUN_ARG="install push",
+                                        SWFS_IMAGE="chrislusf/seaweedfs:4.58"), self.log("ctx.log"))
+        self.assertEqual("", self.log("pulls"))
+        self.assertEqual("install push -registry reg.lab:443 u p\n", self.log("installer.log"))
+
+    def test_airgapped_package_must_hold_the_new_image(self):
+        self.marker()
+        self.package()
+        self.assertEqual(1, self.update(OFFLINE_MODE="True", SWFS_IMAGE="chrislusf/seaweedfs:4.58"))
+        self.assertIn("doesn't hold: chrislusf/seaweedfs:4.58", self.log("ctx.log"))
+        self.assertEqual("", self.log("pulls") + self.log("installer.log"))
+
+    def test_airgapped_upgrade(self):
+        self.marker()
+        self.package(PACKAGE.replace("4.30", "4.58"))
+        self.assertEqual(0, self.update(OFFLINE_MODE="True", SWFS_IMAGE="chrislusf/seaweedfs:4.58"), self.log("ctx.log"))
+        self.assertEqual("", self.log("pulls"))
+        self.assertEqual("install\n", self.log("installer.log"))
+
+    def test_save_deployment_has_nothing_to_update(self):
+        self.assertEqual(0, self.update(RUN_ARG="save", SWFS_IMAGE="chrislusf/seaweedfs:4.58"))
+        self.assertEqual("", self.log("installer.log"))
+
+    def test_reinstall_after_a_failed_upgrade_fails_the_update(self):
+        code = self.run_script("swfs_app.sh", WORKFLOW="update", OP="create", STATE="yes", MINI="yes",
+                               SWFS_IMAGE="chrislusf/seaweedfs:4.58")
+        self.assertEqual(1, code)
+        self.assertIn("a reinstall keeps a running SeaweedFS as it is", self.log("ctx.log"))
+        self.assertEqual("", self.log("installer.log"))
+
+    def test_reinstall_during_an_update_with_the_same_images(self):
+        code = self.run_script("swfs_app.sh", WORKFLOW="update", OP="create", STATE="yes", MINI="yes")
+        self.assertEqual(0, code)
+        self.assertIn("keeping it and its S3 keys", self.log("ctx.log"))
+        self.assertIn("swfs_facts", self.log("ctx.log"))
 
 
 class PostcheckTests(ScriptCase):
