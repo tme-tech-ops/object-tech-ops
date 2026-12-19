@@ -3,7 +3,7 @@
 All notable changes to this blueprint are recorded here. The version is also
 the catalog revision to upload the blueprint as.
 
-## 1.4.0.0 - unreleased
+## 1.4.0.0 - 2026-12-19
 
 An update can upgrade a running SeaweedFS and Caddy in place. Same input and
 capability names as 1.3.0.0, except two hidden inputs that were removed. Updating a
