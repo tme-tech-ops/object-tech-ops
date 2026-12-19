@@ -85,7 +85,8 @@ class BlueprintTests(unittest.TestCase):
                                          body["inputs"]["proxy_settings"]["target_id"])
                         self.assertEqual("tech-ops/scripts/vm_node.py", ops[self.before[op]]["implementation"])
                     checked += 1
-        self.assertEqual(6, checked)
+        # vm_info start and update; create and update of env_precheck, install_app and env_postcheck; install_app stop
+        self.assertEqual(9, checked)
 
 
 if __name__ == "__main__":
